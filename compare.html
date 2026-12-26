@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HTML Compare</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #f5f6f8;
+    margin: 0;
+    padding: 40px 20px;
+    color: #222;
+  }
+  .container {
+    max-width: 1000px;
+    margin: 0 auto;
+  }
+  h1 {
+    font-size: 24px;
+    margin: 0 0 8px;
+    text-align: center;
+  }
+  .subtitle {
+    text-align: center;
+    color: #666;
+    margin: 0 0 28px;
+    font-size: 14px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .panel {
+    background: #fff;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .panel label {
+    display: block;
+    padding: 10px 14px;
+    background: #f0f1f4;
+    font-size: 13px;
+    font-weight: 600;
+    color: #444;
+    border-bottom: 1px solid #ddd;
+  }
+  textarea {
+    width: 100%;
+    height: 300px;
+    border: none;
+    padding: 12px 14px;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 13px;
+    resize: vertical;
+    outline: none;
+    display: block;
+  }
+  .actions {
+    text-align: center;
+    margin-top: 20px;
+  }
+  button {
+    background: #2563eb;
+    color: #fff;
+    border: none;
+    padding: 12px 32px;
+    font-size: 15px;
+    font-weight: 600;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button:hover { background: #1d4ed8; }
+  #result {
+    margin-top: 24px;
+    padding: 20px;
+    border-radius: 8px;
+    text-align: center;
+    font-size: 22px;
+    font-weight: 700;
+    display: none;
+  }
+  #result.yes { background: #dcfce7; color: #166534; border: 1px solid #86efac; display: block; }
+  #result.no  { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; display: block; }
+  #result.warn { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; display: block; font-size: 15px; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>HTML Compare</h1>
+  <p class="subtitle">Paste two HTML snippets. Get YES or NO — ignoring whitespace and attribute order.</p>
+
+  <div class="grid">
+    <div class="panel">
+      <label>HTML A</label>
+      <textarea id="a" placeholder="Paste first HTML here..."></textarea>
+    </div>
+    <div class="panel">
+      <label>HTML B</label>
+      <textarea id="b" placeholder="Paste second HTML here..."></textarea>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button onclick="compare()">Compare</button>
+  </div>
+
+  <div id="result"></div>
+</div>
+
+<script>
+function normalize(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  return serialize(doc.body);
+}
+
+function serialize(node) {
+  if (node.nodeType === 3) { // text
+    const t = node.textContent.replace(/\s+/g, ' ').trim();
+    return t ? `T(${t})` : '';
+  }
+  if (node.nodeType !== 1) return ''; // skip comments etc.
+
+  const tag = node.tagName.toLowerCase();
+  const attrs = Array.from(node.attributes)
+    .map(a => `${a.name.toLowerCase()}="${a.value.trim().replace(/\s+/g, ' ')}"`)
+    .sort()
+    .join(' ');
+
+  const kids = Array.from(node.childNodes).map(serialize).filter(Boolean).join('');
+  return `<${tag}${attrs ? ' ' + attrs : ''}>${kids}</${tag}>`;
+}
+
+function compare() {
+  const a = document.getElementById('a').value;
+  const b = document.getElementById('b').value;
+  const out = document.getElementById('result');
+
+  if (!a.trim() || !b.trim()) {
+    out.className = 'warn';
+    out.textContent = 'Please paste HTML into both boxes.';
+    return;
+  }
+
+  const same = normalize(a) === normalize(b);
+  out.className = same ? 'yes' : 'no';
+  out.textContent = same ? 'YES — same result' : 'NO — different result';
+}
+</script>
+</body>
+</html>
