@@ -107,7 +107,7 @@ function tokenDiff(aTokens, bTokens) {
   return { aDiff, bDiff, aNum, bNum };
 }
 
-function renderDiff(tokens, flags, nums, windowRadius = 8) {
+function renderDiff(tokens, flags, nums, windowRadius = 5) {
   const firstDiffIdx = flags.indexOf(true);
   if (firstDiffIdx === -1) return escapeHtml(tokens.join(''));
 
@@ -115,7 +115,7 @@ function renderDiff(tokens, flags, nums, windowRadius = 8) {
   const lastDiffIdx = flags.lastIndexOf(true);
   const end = Math.min(tokens.length, lastDiffIdx + windowRadius + 1);
 
-  let outHtml = start > 0 ? '…' : '';
+  let outHtml = start > 0 ? '<span style="color:#94a3b8">…</span>' : '';
   let currentRun = 0;
   for (let k = start; k < end; k++) {
     if (flags[k]) {
@@ -129,7 +129,7 @@ function renderDiff(tokens, flags, nums, windowRadius = 8) {
       currentRun = 0;
     }
   }
-  if (end < tokens.length) outHtml += '…';
+  if (end < tokens.length) outHtml += '<span style="color:#94a3b8">…</span>';
   return outHtml;
 }
 
@@ -164,8 +164,8 @@ function computeResult() {
     const tb = tokenize(nb);
     const { aDiff, bDiff, aNum, bNum } = tokenDiff(ta, tb);
     detailHtml += `<span class="detail">
-      <b>A:</b> <code>${renderDiff(ta, aDiff, aNum)}</code><br>
-      <b>B:</b> <code>${renderDiff(tb, bDiff, bNum)}</code>
+      <b>A:</b><code>${renderDiff(ta, aDiff, aNum)}</code>
+      <b>B:</b><code>${renderDiff(tb, bDiff, bNum)}</code>
     </span>`;
   }
 
@@ -201,20 +201,16 @@ function showResult() {
   const res = computeResult();
   if (!res) return;
 
-  // Update inline result too
   const out = document.getElementById('result');
   if (out) renderInto(out, res);
 
-  // Fill popup header
   const content = document.getElementById('modal-content');
   content.className = res.className;
   content.innerHTML = res.text + res.detailHtml;
 
-  // Render both snippets live
   renderPreview(document.getElementById('preview-a'), taA.value);
   renderPreview(document.getElementById('preview-b'), taB.value);
 
-  // Open popup
   document.getElementById('modal-backdrop').classList.add('open');
 }
 
@@ -230,11 +226,9 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeModal();
 });
 
-// ---------- Button wiring ----------
 document.getElementById('btn-compare').addEventListener('click', compare);
 document.getElementById('btn-result').addEventListener('click', showResult);
 
-// ---------- Auto-compare on edit (no reload) ----------
 const elA = document.getElementById('a');
 const elB = document.getElementById('b');
 
@@ -247,4 +241,4 @@ function scheduleCompare() {
 elA.addEventListener('input', scheduleCompare);
 elB.addEventListener('input', scheduleCompare);
 
-console.log('HTML Compare loaded — two buttons (Compare + Show Result)');
+console.log('HTML Compare loaded — bolder highlights (v13)');
