@@ -53,7 +53,7 @@ function escapeHtml(s) {
   })[c]);
 }
 
-// ---------- Build node list with paths ----------
+// ---------- Build node list with paths (elements AND their text children) ----------
 function buildNodeList(html) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const list = [];
@@ -62,33 +62,38 @@ function buildNodeList(html) {
 }
 
 function walk(node, path, list) {
-  if (node.nodeType === 1) {
-    const tag = node.tagName.toLowerCase();
-    const attrs = {};
-    for (const a of node.attributes) {
-      const name = a.name.toLowerCase();
-      let val = a.value.trim().replace(/\s+/g, ' ');
-      if (name === 'style') val = normalizeStyleValue(val);
-      attrs[name] = val;
-    }
-    list.push({ path, tag, attrs, type: 'element' });
+  if (node.nodeType !== 1) return;
 
-    const childCount = {};
-    for (const child of node.childNodes) {
-      if (child.nodeType !== 1) continue;
+  const tag = node.tagName.toLowerCase();
+  const attrs = {};
+  for (const a of node.attributes) {
+    const name = a.name.toLowerCase();
+    let val = a.value.trim().replace(/\s+/g, ' ');
+    if (name === 'style') val = normalizeStyleValue(val);
+    attrs[name] = val;
+  }
+  list.push({ path, tag, attrs, type: 'element' });
+
+  const childCount = {};
+  for (const child of node.childNodes) {
+    if (child.nodeType === 1) {
       const childTag = child.tagName.toLowerCase();
       const idx = childCount[childTag] || 0;
       childCount[childTag] = idx + 1;
       const childPath = `${path}/${childTag}[${idx}]`;
       walk(child, childPath, list);
+    } else if (child.nodeType === 3) {
+      const t = child.textContent.replace(/\s+/g, ' ').trim();
+      if (t) {
+        const idx = childCount['#text'] || 0;
+        childCount['#text'] = idx + 1;
+        list.push({ path: `${path}/#text[${idx}]`, text: t, type: 'text' });
+      }
     }
-  } else if (node.nodeType === 3) {
-    const t = node.textContent.replace(/\s+/g, ' ').trim();
-    if (t) list.push({ path: path + '/#text', text: t, type: 'text' });
   }
 }
 
-// ---------- Diff by path, also track which attributes differ ----------
+// ---------- Diff by path ----------
 function diffByPath(listA, listB) {
   const mapA = {}, mapB = {};
   for (const n of listA) mapA[n.path] = n;
@@ -127,7 +132,6 @@ function diffByPath(listA, listB) {
   return diffs;
 }
 
-// ---------- Render one element as HTML, highlighting changed attrs ----------
 function renderElement(node, changedAttrs) {
   if (!node) return '<span style="color:#94a3b8;font-style:italic">(missing)</span>';
 
@@ -287,4 +291,4 @@ function scheduleCompare() {
 elA.addEventListener('input', scheduleCompare);
 elB.addEventListener('input', scheduleCompare);
 
-console.log('HTML Compare loaded — v17 (card-style tag diff)');
+console.log('HTML Compare loaded — v18 (tag + text path tracking)');
