@@ -53,84 +53,100 @@ function escapeHtml(s) {
   })[c]);
 }
 
-function tokenize(s) {
-  return s.match(/<[^>]+>|[A-Za-z0-9]+|[^\sA-Za-z0-9]+|\s+/g) || [];
+// ---------- Build node list with paths ----------
+function buildNodeList(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const list = [];
+  walk(doc.documentElement, '', list);
+  return list;
 }
 
-function tokenDiff(aTokens, bTokens) {
-  const n = aTokens.length, m = bTokens.length;
-  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i][j] = aTokens[i] === bTokens[j]
-        ? 1 + dp[i + 1][j + 1]
-        : Math.max(dp[i + 1][j], dp[i][j + 1]);
+function walk(node, path, list) {
+  if (node.nodeType === 1) {
+    const tag = node.tagName.toLowerCase();
+    const attrs = {};
+    for (const a of node.attributes) {
+      const name = a.name.toLowerCase();
+      let val = a.value.trim().replace(/\s+/g, ' ');
+      if (name === 'style') val = normalizeStyleValue(val);
+      attrs[name] = val;
     }
-  }
-  const aDiff = new Array(n).fill(true);
-  const bDiff = new Array(m).fill(true);
-  let i = 0, j = 0;
-  while (i < n && j < m) {
-    if (aTokens[i] === bTokens[j]) {
-      aDiff[i] = false; bDiff[j] = false; i++; j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
-    else j++;
-  }
+    list.push({ path, tag, attrs, type: 'element' });
 
-  const aRuns = [], bRuns = [];
-  let k = 0;
-  while (k < n) {
-    if (aDiff[k]) {
-      const start = k;
-      while (k < n && aDiff[k]) k++;
-      aRuns.push([start, k - 1]);
-    } else k++;
+    const childCount = {};
+    for (const child of node.childNodes) {
+      if (child.nodeType !== 1) continue;
+      const childTag = child.tagName.toLowerCase();
+      const idx = childCount[childTag] || 0;
+      childCount[childTag] = idx + 1;
+      const childPath = `${path}/${childTag}[${idx}]`;
+      walk(child, childPath, list);
+    }
+  } else if (node.nodeType === 3) {
+    const t = node.textContent.replace(/\s+/g, ' ').trim();
+    if (t) list.push({ path: path + '/#text', text: t, type: 'text' });
   }
-  k = 0;
-  while (k < m) {
-    if (bDiff[k]) {
-      const start = k;
-      while (k < m && bDiff[k]) k++;
-      bRuns.push([start, k - 1]);
-    } else k++;
-  }
-
-  const aNum = new Array(n).fill(0);
-  const bNum = new Array(m).fill(0);
-  const maxRuns = Math.max(aRuns.length, bRuns.length);
-  for (let r = 0; r < maxRuns; r++) {
-    const num = r + 1;
-    if (aRuns[r]) for (let t = aRuns[r][0]; t <= aRuns[r][1]; t++) aNum[t] = num;
-    if (bRuns[r]) for (let t = bRuns[r][0]; t <= bRuns[r][1]; t++) bNum[t] = num;
-  }
-
-  return { aDiff, bDiff, aNum, bNum };
 }
 
-function renderDiff(tokens, flags, nums, windowRadius = 5) {
-  const firstDiffIdx = flags.indexOf(true);
-  if (firstDiffIdx === -1) return escapeHtml(tokens.join(''));
+// ---------- Diff by path, also track which attributes differ ----------
+function diffByPath(listA, listB) {
+  const mapA = {}, mapB = {};
+  for (const n of listA) mapA[n.path] = n;
+  for (const n of listB) mapB[n.path] = n;
 
-  const start = Math.max(0, firstDiffIdx - windowRadius);
-  const lastDiffIdx = flags.lastIndexOf(true);
-  const end = Math.min(tokens.length, lastDiffIdx + windowRadius + 1);
+  const allPaths = new Set([...Object.keys(mapA), ...Object.keys(mapB)]);
+  const diffs = [];
 
-  let outHtml = start > 0 ? '<span style="color:#94a3b8">…</span>' : '';
-  let currentRun = 0;
-  for (let k = start; k < end; k++) {
-    if (flags[k]) {
-      if (nums[k] !== currentRun) {
-        currentRun = nums[k];
-        outHtml += `<sup>${currentRun}</sup>`;
+  for (const p of allPaths) {
+    const a = mapA[p], b = mapB[p];
+    if (!a || !b) {
+      diffs.push({ path: p, a, b, changedAttrs: null });
+      continue;
+    }
+    if (a.type === 'element' && b.type === 'element') {
+      if (a.tag !== b.tag) {
+        diffs.push({ path: p, a, b, changedAttrs: null });
+      } else {
+        const keys = new Set([...Object.keys(a.attrs), ...Object.keys(b.attrs)]);
+        const changed = [];
+        for (const k of keys) {
+          if (a.attrs[k] !== b.attrs[k]) changed.push(k);
+        }
+        if (changed.length) {
+          diffs.push({ path: p, a, b, changedAttrs: changed });
+        }
       }
-      outHtml += `<mark>${escapeHtml(tokens[k])}</mark>`;
+    } else if (a.type === 'text' && b.type === 'text') {
+      if (a.text !== b.text) {
+        diffs.push({ path: p, a, b, changedAttrs: null });
+      }
     } else {
-      outHtml += escapeHtml(tokens[k]);
-      currentRun = 0;
+      diffs.push({ path: p, a, b, changedAttrs: null });
     }
   }
-  if (end < tokens.length) outHtml += '<span style="color:#94a3b8">…</span>';
-  return outHtml;
+  return diffs;
+}
+
+// ---------- Render one element as HTML, highlighting changed attrs ----------
+function renderElement(node, changedAttrs) {
+  if (!node) return '<span style="color:#94a3b8;font-style:italic">(missing)</span>';
+
+  if (node.type === 'text') {
+    return `<span class="diff-text">"${escapeHtml(node.text)}"</span>`;
+  }
+
+  const changedSet = new Set(changedAttrs || []);
+  const attrHtml = Object.keys(node.attrs).map(k => {
+    const val = escapeHtml(node.attrs[k]);
+    if (changedSet.has(k)) {
+      return `<mark class="diff-attr">${escapeHtml(k)}="${val}"</mark>`;
+    }
+    return `<span class="attr-plain">${escapeHtml(k)}="${val}"</span>`;
+  }).join(' ');
+
+  return `<span class="tag-open">&lt;${escapeHtml(node.tag)}</span>` +
+    (attrHtml ? ' ' + attrHtml : '') +
+    `<span class="tag-open">&gt;</span>`;
 }
 
 function computeResult() {
@@ -160,23 +176,53 @@ function computeResult() {
   let detailHtml = '';
 
   if (!domSame) {
-    const ta = tokenize(na);
-    const tb = tokenize(nb);
-    const { aDiff, bDiff, aNum, bNum } = tokenDiff(ta, tb);
-    detailHtml += `<span class="detail">
-      <b>A:</b><code>${renderDiff(ta, aDiff, aNum)}</code>
-      <b>B:</b><code>${renderDiff(tb, bDiff, bNum)}</code>
-    </span>`;
+    const listA = buildNodeList(a);
+    const listB = buildNodeList(b);
+    const diffs = diffByPath(listA, listB);
+
+    detailHtml += `<div class="diff-list">`;
+    diffs.forEach((d, i) => {
+      const num = i + 1;
+      const friendly = describePath(d.path);
+      detailHtml += `
+        <div class="diff-card">
+          <div class="diff-header">
+            <span class="diff-num">${num}</span>
+            <span class="diff-where">${escapeHtml(friendly)}</span>
+          </div>
+          <div class="diff-pair">
+            <div class="diff-side">
+              <div class="diff-side-label">A</div>
+              <div class="diff-value">${renderElement(d.a, d.changedAttrs)}</div>
+            </div>
+            <div class="diff-side">
+              <div class="diff-side-label">B</div>
+              <div class="diff-value">${renderElement(d.b, d.changedAttrs)}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    });
+    detailHtml += `</div>`;
   }
 
   if (!straySame) {
-    detailHtml += `<span class="detail">
-      Stray closing tag in A: <b>${strayA.length ? '<mark>' + escapeHtml(strayA.join(', ')) + '</mark>' : 'none'}</b><br>
-      Stray closing tag in B: <b>${strayB.length ? '<mark>' + escapeHtml(strayB.join(', ')) + '</mark>' : 'none'}</b>
-    </span>`;
+    detailHtml += `<div class="diff-list"><div class="diff-card">
+      <div class="diff-header"><span class="diff-num">!</span><span class="diff-where">Stray closing tag mismatch</span></div>
+      <div class="diff-pair">
+        <div class="diff-side"><div class="diff-side-label">A</div><div class="diff-value">${strayA.length ? '<mark class="diff-attr">' + escapeHtml(strayA.join(', ')) + '</mark>' : '<span style="color:#94a3b8">none</span>'}</div></div>
+        <div class="diff-side"><div class="diff-side-label">B</div><div class="diff-value">${strayB.length ? '<mark class="diff-attr">' + escapeHtml(strayB.join(', ')) + '</mark>' : '<span style="color:#94a3b8">none</span>'}</div></div>
+      </div>
+    </div></div>`;
   }
 
   return { className: 'no', text: 'NO — different result', detailHtml };
+}
+
+function describePath(path) {
+  if (!path) return '(root)';
+  const parts = path.split('/').filter(Boolean);
+  return parts.map(p => p.replace(/\[\d+\]$/, '')).join(' > ');
 }
 
 function renderInto(target, res) {
@@ -241,4 +287,4 @@ function scheduleCompare() {
 elA.addEventListener('input', scheduleCompare);
 elB.addEventListener('input', scheduleCompare);
 
-console.log('HTML Compare loaded — bolder highlights (v13)');
+console.log('HTML Compare loaded — v17 (card-style tag diff)');
